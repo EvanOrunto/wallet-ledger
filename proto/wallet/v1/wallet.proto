@@ -1,0 +1,110 @@
+syntax = "proto3";
+
+package wallet.v1;
+
+import "google/protobuf/timestamp.proto";
+
+// Every call needs `authorization: Bearer <api key>` metadata.
+// Failures carry a stable, machine-readable `error-code` in the trailing metadata.
+service WalletService {
+  // Returns the existing wallet if the owner already has one in this currency.
+  rpc CreateWallet(CreateWalletRequest) returns (Wallet);
+  rpc GetWallet(GetWalletRequest) returns (Wallet);
+
+  // The three calls below move money. Retrying with the same idempotency_key
+  // returns the original transaction and moves nothing.
+  rpc Deposit(DepositRequest) returns (PostTransactionResponse);
+  rpc Withdraw(WithdrawRequest) returns (PostTransactionResponse);
+  rpc Transfer(TransferRequest) returns (PostTransactionResponse);
+
+  // Newest first.
+  rpc ListEntries(ListEntriesRequest) returns (ListEntriesResponse);
+}
+
+message Money {
+  // Minor units: kobo, cents, pence. Never a decimal.
+  int64 amount_minor = 1;
+  // ISO 4217, for example NGN.
+  string currency = 2;
+}
+
+message Wallet {
+  string id = 1;
+  string owner_id = 2;
+  Money balance = 3;
+  google.protobuf.Timestamp created_at = 4;
+}
+
+enum TransactionType {
+  TRANSACTION_TYPE_UNSPECIFIED = 0;
+  TRANSACTION_TYPE_DEPOSIT = 1;
+  TRANSACTION_TYPE_WITHDRAWAL = 2;
+  TRANSACTION_TYPE_TRANSFER = 3;
+}
+
+message Transaction {
+  string id = 1;
+  TransactionType type = 2;
+  Money amount = 3;
+  // Empty when the money came from outside the platform.
+  string from_wallet_id = 4;
+  // Empty when the money left the platform.
+  string to_wallet_id = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message Entry {
+  string id = 1;
+  string transaction_id = 2;
+  // Negative for money out, positive for money in.
+  Money amount = 3;
+  Money balance_after = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message CreateWalletRequest {
+  string owner_id = 1;
+  string currency = 2;
+}
+
+message GetWalletRequest {
+  string wallet_id = 1;
+}
+
+message DepositRequest {
+  string idempotency_key = 1;
+  string wallet_id = 2;
+  Money amount = 3;
+}
+
+message WithdrawRequest {
+  string idempotency_key = 1;
+  string wallet_id = 2;
+  Money amount = 3;
+}
+
+message TransferRequest {
+  string idempotency_key = 1;
+  string from_wallet_id = 2;
+  string to_wallet_id = 3;
+  Money amount = 4;
+}
+
+message PostTransactionResponse {
+  Transaction transaction = 1;
+  // True when this key had already been used and nothing moved this time.
+  bool replayed = 2;
+}
+
+message ListEntriesRequest {
+  string wallet_id = 1;
+  // 1 to 100. Defaults to 50.
+  int32 page_size = 2;
+  string page_token = 3;
+}
+
+message ListEntriesResponse {
+  repeated Entry entries = 1;
+  // Empty on the last page.
+  string next_page_token = 2;
+}
